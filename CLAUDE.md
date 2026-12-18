@@ -1,0 +1,52 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+TunerKit is a Swift package with a guitar tuner's pitch detection and tuner logic. It was moved out of the iOS **Tuner** app (`../Tuner`) so that it can be shared:
+- the Tuner app uses all three products;
+- other Apple apps can use the DSP and the microphone;
+- an Android app (Kotlin/Compose, its own repo) builds TunerDSP and TunerEngine with the Swift SDK for Android and calls them over JNI.
+
+The plan for the Android work is in the Tuner repo's history and `docs/`. Until it lands, **TunerDSP and TunerEngine must stay portable**: no Apple-only frameworks outside `#if canImport(...)` (step 3 of the plan replaces Accelerate with a portable FFT there).
+
+## Products
+
+| Product | What | Platforms |
+|---|---|---|
+| `TunerDSP` | `Note`, `Tuning`, `PitchReading`, `PitchDetector`, `SlidingWindow`, `PitchAnalyzer`, `AudioStream`, `AudioSource`, `FakeAudioSource` | All |
+| `TunerEngine` | `TunerSession`: readings in, what to show out (smoothing, fading, per-string checks, celebrations) | All |
+| `TunerMicrophone` | `MicrophoneSource` (AVAudioEngine), `MicrophonePermission` | Apple |
+
+## Build and test
+
+Swift tools 6.2+, Swift 6 language mode, Swift Testing (not XCTest).
+
+```sh
+swift build
+swift test
+swift test --filter TunerDSPTests.PitchDetectorTests
+```
+
+## Concurrency
+
+Package code is `nonisolated` by default (unlike the app, which defaults to MainActor). The value types are `Sendable` and run anywhere. `AudioSource`, `MicrophoneSource` and `FakeAudioSource` are explicitly `@MainActor`, because the UI drives them. `PitchAnalyzer` is an actor. Use `@concurrent` for work that must leave the caller's actor (`FakeAudioSource.play`, `setAudioSessionActive`). The approachable-concurrency upcoming features are on for every target (see `Package.swift`).
+
+## Pipeline
+
+1. **`AudioSource`** gives an `AudioStream`: the hardware's sample rate, and mono `[Float]` chunks. Its buffering is `.bufferingNewest(8)`, because a tuner drops old audio rather than catching up.
+2. **`PitchAnalyzer`** (actor) feeds chunks into a `SlidingWindow` (16,384 samples, hop of 2,048), and analyzes only the newest complete window. A new note needs `startRMS` on the pitch's own level (`Detection.level`). Quieter windows only continue a note within `followCents`, with `followGrace` missed windows allowed.
+3. **`PitchDetector`** (Accelerate): RMS floor → Hann window and FFT → harmonic product spectrum → loudest-bin fallback (`fundamentalThreshold`) → clarity check (`minimumClarity`) → parabolic refinement, only on a true hilltop. Searches 60–1500 Hz.
+4. **Matching:** `Tuning.nearestString(to:)` matches by cents, and gives nothing more than 300 cents from every string. `Note.nearest(to:)` is the chromatic version. `Note` is MIDI-based (A4 = 69 = 440 Hz). `Tuning.name(of:)` spells notes with the tuning's sharps or flats.
+5. **`TunerSession`** (value type): `idle`, `listening`, `hearing`, `faded` or `failed`.
+   - Smoothing blends the cents of the same note.
+   - After `silenceWindows` quiet readings, the note fades.
+   - Per-string checks: earned after `holdReadings` readings in a row within `inTuneCents`, lost after as many past `outOfTuneCents`.
+   - `celebrations` goes up once each time all strings are checked.
+   - `startOver()` clears the checks and note, and a tuning change calls it.
+
+## Tests
+
+- `Tests/TunerDSPTests/TestSignal.swift` makes deterministic synthetic audio: sines, `pluckedString` and `weakFundamental` presets, seeded noise. Use it instead of recordings.
+- Session tests call `handle(_:)` with handmade `PitchReading`s, with no audio or timing.
