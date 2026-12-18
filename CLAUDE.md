@@ -46,6 +46,26 @@ The package also builds with the **Swift SDK for Android**. Xcode's toolchain ca
 - **Build products** go to `.build/out/Products/Debug-android-<arch>/`, not the usual `.build/<triple>/`.
 - **Linking:** tests link the Swift runtime dynamically, because the SDK ships Swift Testing only as a shared library. The script pushes the runtime `.so` files and the NDK's `libc++_shared.so` with them. An app links with `--static-swift-stdlib` instead (see the plan's step 6).
 
+### The Kotlin bridge (`AndroidBridge/`)
+
+A separate package, `TunerAndroidBridge`, that depends on this one by path. Keeping it separate means iOS apps using TunerKit never fetch or build swift-java, because SwiftPM resolves every dependency a package declares.
+
+- **`AndroidTuner`** (target `TunerAndroid`, a dynamic library) is the tuner behind one class: `PitchTracker` plus `TunerSession`.
+  - **Input:** `process(samples:)` with `[Float]` chunks, `setTuning(name:)` and `startOver()`.
+  - **Output:** plain values such as `stateKind`, `noteName`, `octave`, `cents`, `isInTune`, `heardString`, `tunedMask` (bit *n* for string *n*), `allInTune`, `celebrations` and `stringNames`; plus the static `tuningNames()` and `stringNames(tuningName:)`.
+  - It isn't thread-safe: call it from one thread.
+- **Keep its public API to JNI-friendly types:** numbers, `Bool`, `String`, `[Float]` and `[String]`. Every public declaration in the target is exported to Java, so keep everything else internal.
+- **The Java wrapper:** swift-java's `JExtractSwiftPlugin` (pinned at 0.7.0, JNI mode, configured in `Sources/TunerAndroid/swift-java.config`) generates `com.dcgray.tunerkit.AndroidTuner` at each build. The output goes to `.build/plugins/outputs/androidbridge/TunerAndroid/destination/JExtractSwiftPlugin/src/generated/java`.
+  - The Java targets level 17.
+  - Memory is explicit: `AndroidTuner.init(sampleRate, tuningName, arena)` with a `SwiftArena`, freed when the arena closes.
+  - The Java side also needs **SwiftKitCore** (`org.swift.swiftkit.core`), which isn't published yet. Compile it from `.build/checkouts/swift-java/SwiftKitCore`, or publish it to Maven Local.
+- **Building it needs JDK 25,** which the plugin requires: set `JAVA_HOME`, for example with `$(/usr/libexec/java_home -v 25)`.
+- **Tests:**
+  - `swift test` in `AndroidBridge/` runs the Swift tests.
+  - `scripts/java-check.sh` calls the bridge from Java through JNI on the Mac's JVM.
+  - `scripts/java-check.sh --android` does the same on Android's runtime (ART) on an emulator, with no APK: the Java is converted with `d8` and run with `dalvikvm64`.
+- **What ships on Android:** `libTunerAndroid.so`, `libSwiftJava.so`, the Swift runtime libraries they load, and the NDK's `libc++_shared.so`. The list is in `java-check.sh`. swift-java brings in FoundationEssentials, but not the full Foundation or ICU. Stripped, the libraries are about 19 MB per architecture, 6.6 MB compressed.
+
 ## Concurrency
 
 Package code is `nonisolated` by default (unlike the app, which defaults to MainActor). The value types are `Sendable` and run anywhere. `AudioSource`, `MicrophoneSource` and `FakeAudioSource` are explicitly `@MainActor`, because the UI drives them. `PitchAnalyzer` is an actor. Use `@concurrent` for work that must leave the caller's actor (`FakeAudioSource.play`, `setAudioSessionActive`). The approachable-concurrency upcoming features are on for every target (see `Package.swift`).
