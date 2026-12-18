@@ -14,18 +14,49 @@ import Glibc
 #endif
 
 /// Plays a synthetic guitar string instead of the microphone, for previews
-/// and the simulator.  The pitch drifts slowly around `note` so the needle moves.
+/// and the simulator.  The pitch drifts slowly around `note` so the needle moves,
+/// or follows a fixed script of `Step`s (for repeatable states like screenshots).
 @MainActor
 public final class FakeAudioSource: AudioSource {
+
+    /// One held pitch in a script: `note`, `cents` off from it, for `seconds`.
+    nonisolated public struct Step: Sendable {
+        public let note: Note
+        public let cents: Double
+        public let seconds: Double
+
+        public init(note: Note, cents: Double = 0, seconds: Double = 1.5) {
+            self.note = note
+            self.cents = cents
+            self.seconds = seconds
+        }
+    }
     
     /// Everything the generator needs, bundled as a Sendable value
     /// so it can be handed to background work.
-    private struct Settings: Sendable {
+    nonisolated private struct Settings: Sendable {
         let frequency: Double       // Hz when in tune
         let driftCents: Double      // How far it wanders, +/- cents
         let driftPeriod: Double     // seconds per full wander cycle
+        let steps: [Step]           // when not empty, play these instead of drifting
         let sampleRate = 48_000.0
         let chunkSize = 4_000       // 0.1 s, same as the real mic delivered
+
+        /// The base frequency and cents offset to play `time` seconds in.
+        /// A script plays each step in turn and then holds the last one.
+        func pitch(at time: Double) -> (frequency: Double, cents: Double) {
+            guard let last = steps.last else {
+                return (frequency, driftCents * sin(2 * .pi * time / driftPeriod))
+            }
+            var stepEnd = 0.0
+            for step in steps {
+                stepEnd += step.seconds
+                if time < stepEnd {
+                    return (step.note.frequency, step.cents)
+                }
+            }
+            return (last.note.frequency, last.cents)
+        }
     }
     
     private let settings: Settings
@@ -39,7 +70,20 @@ public final class FakeAudioSource: AudioSource {
         settings = Settings(
             frequency: note.frequency,
             driftCents: driftCents,
-            driftPeriod: driftPeriod
+            driftPeriod: driftPeriod,
+            steps: []
+        )
+    }
+
+    /// Plays `steps` in order, each at a fixed pitch with no drift, then
+    /// holds the last one. For repeatable states, e.g. App Store screenshots.
+    public init(steps: [Step]) {
+        precondition(!steps.isEmpty, "A script needs at least one step")
+        settings = Settings(
+            frequency: steps[0].note.frequency,
+            driftCents: 0,
+            driftPeriod: 1,
+            steps: steps
         )
     }
     
@@ -76,9 +120,9 @@ public final class FakeAudioSource: AudioSource {
         var time = 0.0      // seconds since start
         
         while !Task.isCancelled {
-            // This chunk's pitch: drifting +/- driftCents along a slow sine.
-            let cents = s.driftCents * sin(2 * .pi * time / s.driftPeriod)
-            let frequency = s.frequency * pow(2, cents / 1200)
+            // This chunk's pitch: scripted, or drifting +/- driftCents along a slow sine.
+            let pitch = s.pitch(at: time)
+            let frequency = pitch.frequency * pow(2, pitch.cents / 1200)
             let phaseStep = 2 * .pi * frequency / s.sampleRate
             
             var chunk = [Float](repeating: 0, count: s.chunkSize)
