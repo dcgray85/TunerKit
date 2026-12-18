@@ -9,7 +9,7 @@ TunerKit is a Swift package with a guitar tuner's pitch detection and tuner logi
 - other Apple apps can use the DSP and the microphone;
 - an Android app (Kotlin/Compose, its own repo) builds TunerDSP and TunerEngine with the Swift SDK for Android and calls them over JNI.
 
-The plan for the Android work is in the Tuner repo's history and `docs/`. Until it lands, **TunerDSP and TunerEngine must stay portable**: no Apple-only frameworks outside `#if canImport(...)` (step 3 of the plan replaces Accelerate with a portable FFT there).
+The plan for the Android work is `docs/plans/tunerkit-and-android.md` in the Tuner repo. Until it lands, **TunerDSP and TunerEngine must stay portable**: no Apple-only frameworks outside `#if canImport(...)` (step 3 of the plan replaces Accelerate with a portable FFT there).
 
 ## Products
 
