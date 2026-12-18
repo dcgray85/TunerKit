@@ -33,5 +33,6 @@ let package = Package(
         .target(name: "TunerMicrophone", dependencies: ["TunerDSP"], swiftSettings: swiftSettings),
         .testTarget(name: "TunerDSPTests", dependencies: ["TunerDSP"], swiftSettings: swiftSettings),
         .testTarget(name: "TunerEngineTests", dependencies: ["TunerEngine", "TunerDSP"], swiftSettings: swiftSettings),
+        .testTarget(name: "TunerMicrophoneTests", dependencies: ["TunerMicrophone"], swiftSettings: swiftSettings),
     ]
 )

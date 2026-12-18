@@ -12,9 +12,22 @@ import Foundation
 import AVFoundation
 import TunerDSP
 
-public enum MicrophoneError: Error {
+public enum MicrophoneError: LocalizedError {
+    /// `start()` was called again before `stop()`.
     case alreadyRunning
+    /// The audio session came up with no usable input: usually another app
+    /// or a phone call has the microphone, or the audio route was changing.
     case noInputAvailable
+
+    /// Shown to the user, after "Couldn't start the microphone:".
+    public var errorDescription: String? {
+        switch self {
+        case .alreadyRunning:
+            "It's already listening."
+        case .noInputAvailable:
+            "No microphone input is available. Another app or a phone call may be using it. Close it, then quit and reopen the tuner."
+        }
+    }
 }
 
 /// Captures audio from the device microphone.
