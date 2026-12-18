@@ -19,7 +19,7 @@ The plan for the Android work is `docs/plans/tunerkit-and-android.md` in the Tun
 |---|---|---|
 | `TunerDSP` | `Note`, `Tuning`, `PitchReading`, `PitchDetector`, `SlidingWindow`, `PitchTracker`, `PitchAnalyzer`, `AudioStream`, `AudioSource`, `FakeAudioSource` | All |
 | `TunerEngine` | `TunerSession`: readings in, what to show out (smoothing, fading, per-string checks, celebrations) | All |
-| `TunerMicrophone` | `MicrophoneSource` (AVAudioEngine), `MicrophonePermission` | Apple |
+| `TunerMicrophone` | `MicrophoneSource` (AVAudioEngine), `MicrophonePermission` | Apple (empty elsewhere: its files sit inside `#if canImport(AVFoundation)`) |
 
 ## Build and test
 
@@ -33,6 +33,18 @@ swift test --filter TunerDSPTests.PitchDetectorTests
 # Every test on the portable FFT, as Android runs it
 swift test -Xswiftc -DTUNERKIT_PORTABLE_FFT
 ```
+
+### Android
+
+The package also builds with the **Swift SDK for Android**. Xcode's toolchain can't target Android, so this uses the open-source toolchain from `swiftly`, whose version must match the SDK's exactly.
+
+- **Installed here:**
+  - `swiftly` in `~/.swiftly` (the shell profile isn't changed: call `~/.swiftly/bin/swiftly`, and select the toolchain with `+6.4.4`);
+  - the Swift 6.4.4 toolchain and the `swift-6.4.4-RELEASE_android` SDK;
+  - NDK r30 in `~/Library/Android/sdk/ndk/30.0.16248370`, linked into the SDK by its `scripts/setup-android-sdk.sh` (rerun it with `ANDROID_NDK_HOME` set after moving or updating the NDK).
+- **Build and test:** `scripts/android-test.sh` builds the package and its tests for `aarch64-unknown-linux-android28`. With `--run`, it pushes them to the emulator or device `adb` sees and runs them with Swift Testing. Start an emulator first, for example `emulator -avd Pixel_9_Pro -no-window`. `ARCH=x86_64` builds for Intel emulators.
+- **Build products** go to `.build/out/Products/Debug-android-<arch>/`, not the usual `.build/<triple>/`.
+- **Linking:** tests link the Swift runtime dynamically, because the SDK ships Swift Testing only as a shared library. The script pushes the runtime `.so` files and the NDK's `libc++_shared.so` with them. An app links with `--static-swift-stdlib` instead (see the plan's step 6).
 
 ## Concurrency
 

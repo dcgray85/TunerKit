@@ -5,6 +5,9 @@
 //  Created by Daniel Gray on 12/2/26.
 //
 
+// Apple platforms only: elsewhere (Android) this module is empty.
+#if canImport(AVFoundation)
+
 import Foundation
 import AVFoundation
 import TunerDSP
@@ -103,3 +106,5 @@ private func setAudioSessionActive(_ active: Bool) async throws {
     }
     #endif
 }
+
+#endif

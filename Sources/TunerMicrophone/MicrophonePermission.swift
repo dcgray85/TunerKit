@@ -3,6 +3,9 @@
 //  TunerKit
 //
 
+// Apple platforms only: elsewhere (Android) this module is empty.
+#if canImport(AVFoundation)
+
 import AVFoundation
 
 /// Whether the app may record from the microphone.
@@ -26,3 +29,5 @@ public enum MicrophonePermission: Sendable {
         return current
     }
 }
+
+#endif
