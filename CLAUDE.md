@@ -9,13 +9,15 @@ TunerKit is a Swift package with a guitar tuner's pitch detection and tuner logi
 - other Apple apps can use the DSP and the microphone;
 - an Android app (Kotlin/Compose, its own repo) builds TunerDSP and TunerEngine with the Swift SDK for Android and calls them over JNI.
 
-The plan for the Android work is `docs/plans/tunerkit-and-android.md` in the Tuner repo. Until it lands, **TunerDSP and TunerEngine must stay portable**: no Apple-only frameworks outside `#if canImport(...)` (step 3 of the plan replaces Accelerate with a portable FFT there).
+The plan for the Android work is `docs/plans/tunerkit-and-android.md` in the Tuner repo.
+
+**TunerDSP and TunerEngine must stay portable.** They don't import Foundation (Android apps would have to ship its large libraries). For math, import the C library with the `#if canImport(Darwin) / Android / Glibc` block the existing files use. Any Apple-only framework must sit behind `#if canImport(...)`, with a portable fallback; Accelerate is the only one so far, in `Spectrum.swift`.
 
 ## Products
 
 | Product | What | Platforms |
 |---|---|---|
-| `TunerDSP` | `Note`, `Tuning`, `PitchReading`, `PitchDetector`, `SlidingWindow`, `PitchAnalyzer`, `AudioStream`, `AudioSource`, `FakeAudioSource` | All |
+| `TunerDSP` | `Note`, `Tuning`, `PitchReading`, `PitchDetector`, `SlidingWindow`, `PitchTracker`, `PitchAnalyzer`, `AudioStream`, `AudioSource`, `FakeAudioSource` | All |
 | `TunerEngine` | `TunerSession`: readings in, what to show out (smoothing, fading, per-string checks, celebrations) | All |
 | `TunerMicrophone` | `MicrophoneSource` (AVAudioEngine), `MicrophonePermission` | Apple |
 
@@ -27,6 +29,9 @@ Swift tools 6.2+, Swift 6 language mode, Swift Testing (not XCTest).
 swift build
 swift test
 swift test --filter TunerDSPTests.PitchDetectorTests
+
+# Every test on the portable FFT, as Android runs it
+swift test -Xswiftc -DTUNERKIT_PORTABLE_FFT
 ```
 
 ## Concurrency
@@ -36,8 +41,8 @@ Package code is `nonisolated` by default (unlike the app, which defaults to Main
 ## Pipeline
 
 1. **`AudioSource`** gives an `AudioStream`: the hardware's sample rate, and mono `[Float]` chunks. Its buffering is `.bufferingNewest(8)`, because a tuner drops old audio rather than catching up.
-2. **`PitchAnalyzer`** (actor) feeds chunks into a `SlidingWindow` (16,384 samples, hop of 2,048), and analyzes only the newest complete window. A new note needs `startRMS` on the pitch's own level (`Detection.level`). Quieter windows only continue a note within `followCents`, with `followGrace` missed windows allowed.
-3. **`PitchDetector`** (Accelerate): RMS floor → Hann window and FFT → harmonic product spectrum → loudest-bin fallback (`fundamentalThreshold`) → clarity check (`minimumClarity`) → parabolic refinement, only on a true hilltop. Searches 60–1500 Hz.
+2. **`PitchTracker`** (a synchronous value type, which the Android bridge calls directly) feeds chunks into a `SlidingWindow` (16,384 samples, hop of 2,048), and analyzes only the newest complete window. A new note needs `startRMS` on the pitch's own level (`Detection.level`). Quieter windows only continue a note within `followCents`, with `followGrace` missed windows allowed. **`PitchAnalyzer`** is a thin actor around it, for Swift concurrency: `readings(from:)` turns an `AudioStream` into a stream of readings.
+3. **`PitchDetector`**: RMS floor → Hann window and FFT → harmonic product spectrum → loudest-bin fallback (`fundamentalThreshold`) → clarity check (`minimumClarity`) → parabolic refinement, only on a true hilltop. Searches 60–1500 Hz. The FFT is `PowerSpectrum` (`Spectrum.swift`): vDSP where Accelerate exists, otherwise `PortableRealFFT`, pure Swift. Both return the textbook `|X[k]|²` scale. The window, multiply and RMS are plain Swift (`Signal`) everywhere, so only the FFT differs between platforms. `PitchDetector`'s internal `init(..., backend:)` picks one, for tests.
 4. **Matching:** `Tuning.nearestString(to:)` matches by cents, and gives nothing more than 300 cents from every string. `Note.nearest(to:)` is the chromatic version. `Note` is MIDI-based (A4 = 69 = 440 Hz). `Tuning.name(of:)` spells notes with the tuning's sharps or flats.
 5. **`TunerSession`** (value type): `idle`, `listening`, `hearing`, `faded` or `failed`.
    - Smoothing blends the cents of the same note.
@@ -50,3 +55,7 @@ Package code is `nonisolated` by default (unlike the app, which defaults to Main
 
 - `Tests/TunerDSPTests/TestSignal.swift` makes deterministic synthetic audio: sines, `pluckedString` and `weakFundamental` presets, seeded noise. Use it instead of recordings.
 - Session tests call `handle(_:)` with handmade `PitchReading`s, with no audio or timing.
+- `SpectrumTests.swift` keeps the two FFTs honest:
+  - the portable FFT is checked against the textbook DFT;
+  - on Apple platforms, the two FFTs' spectra must agree, and detected pitches within 0.1 cent;
+  - the Hann window must match vDSP's.

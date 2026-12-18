@@ -5,7 +5,6 @@
 //  Created by Daniel Gray on 12/2/26.
 //
 
-import Foundation
 
 /// A running audio capture:  where the samples come from and how fast.
 nonisolated

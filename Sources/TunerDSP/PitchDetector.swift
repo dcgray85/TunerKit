@@ -5,8 +5,13 @@
 //  Created by Daniel Gray on 12/2/26.
 //
 
-import Foundation
-import Accelerate
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 nonisolated
 public struct PitchDetector {
@@ -38,7 +43,7 @@ public struct PitchDetector {
     
     /// The window's own RMS, to undo its fade in ``windowedLevel(of:)``.
     private let windowRMS: Float
-    private let dft: vDSP.DiscreteFourierTransform<Float>
+    private let powerSpectrum: PowerSpectrum
     
     /// How many Hz each FFT "bucket" covers.  48,000 / 16,384 = 2.93 Hz
     var binWidth: Double { sampleRate / Double(windowSize) }
@@ -82,6 +87,24 @@ public struct PitchDetector {
         fundamentalThreshold: Float = 0.03,
         minimumClarity: Float = 100
     ) {
+        self.init(sampleRate: sampleRate, windowSize: windowSize, minimumRMS: minimumRMS,
+                  frequencyRange: frequencyRange, harmonicCount: harmonicCount,
+                  fundamentalThreshold: fundamentalThreshold, minimumClarity: minimumClarity,
+                  backend: .preferred)
+    }
+
+    /// Like the public initializer, but with a choice of FFT: tests run the
+    /// detector on both to check they agree.
+    init(
+        sampleRate: Double,
+        windowSize: Int,
+        minimumRMS: Float = 0.0005,
+        frequencyRange: ClosedRange<Double> = 60...1_500,
+        harmonicCount: Int = 3,
+        fundamentalThreshold: Float = 0.03,
+        minimumClarity: Float = 100,
+        backend: SpectrumBackendKind = .preferred
+    ) {
         precondition(windowSize > 0 && (windowSize & (windowSize - 1) == 0),
                      "windowSize must be a power of two for the FFT")
         // The power-of-two check uses a bit trick: a power of two has exactly one bit set,
@@ -95,24 +118,9 @@ public struct PitchDetector {
         self.fundamentalThreshold = fundamentalThreshold
         self.minimumClarity = minimumClarity
         
-        window = vDSP.window(
-            ofType: Float.self,
-            usingSequence: .hanningDenormalized,
-            count: windowSize,
-            isHalfWindow: false
-        )
-        windowRMS = vDSP.rootMeanSquare(window)
-        
-        do {
-            dft = try vDSP.DiscreteFourierTransform(
-                count: windowSize,
-                direction: .forward,
-                transformType: .complexReal,
-                ofType: Float.self
-            )
-        } catch {
-            preconditionFailure("Couldn't create a \(windowSize)-point FFT: \(error)")
-        }
+        window = Signal.hannWindow(count: windowSize)
+        windowRMS = Signal.rootMeanSquare(window)
+        powerSpectrum = PowerSpectrum(count: windowSize, kind: backend)
     }
     
     /// Estimates the dominant pitch in a buffer of audio samples.
@@ -198,7 +206,7 @@ public struct PitchDetector {
     
     /// Root-mean-square loudness of `samples`.
     func level(of samples: [Float]) -> Float {
-        vDSP.rootMeanSquare(samples)
+        Signal.rootMeanSquare(samples)
     }
     
     /// Loudness as the detector hears it: through the Hann window, which
@@ -207,7 +215,7 @@ public struct PitchDetector {
     /// tail of an older note, say) barely counts, just as it barely
     /// counts in the spectrum.
     func windowedLevel(of samples: [Float]) -> Float {
-        vDSP.rootMeanSquare(vDSP.multiply(samples, window)) / windowRMS
+        Signal.rootMeanSquare(Signal.multiply(samples, window)) / windowRMS
     }
     
     /// Whether bin `k` stands at least ``minimumClarity`` times above the median
@@ -235,25 +243,10 @@ public struct PitchDetector {
     /// - Returns: An array of `windowSize / 2` squared magnitudes, one per
     ///   frequency bin, starting at 0 Hz.
     func maginitudeSpectrum(of samples: [Float]) -> [Float] {
-        // Fade the edges to zero so the FFT doesn't see a jump at the seam.
-        let windowed = vDSP.multiply(samples, window)
-        
-        // Accelerate's quirk: for real audio, it wants the samples split into
-        // even-numbered and odd-numbered ones.
-        let evens = stride(from: 0, to: windowSize, by: 2).map { windowed[$0] }
-        let odds  = stride(from:1, to: windowSize, by: 2).map { windowed[$0] }
-        
-        let (real, imaginary) = dft.transform(real: evens, imaginary: odds)
-        
-        // Each bucket's loudness^2 = real^2 + imaginary^2
-        // Squared is fine.  We only need to know which bucket is biggest, not how big.
-        var spectrum = vDSP.add(vDSP.square(real), vDSP.square(imaginary))
-        
-        // Bucket 0 is the signal's average (not a pitch), and Accelerate also
-        // packs an unrelated value into it.  Ignore it.
-        spectrum[0] = 0
-        
-        return spectrum
+        // Fade the edges to zero so the FFT doesn't see a jump at the seam,
+        // then measure each bucket's energy (|X|²; bucket 0 is zeroed). Squared
+        // is fine: only which bucket is biggest matters, not how big.
+        powerSpectrum(Signal.multiply(samples, window))
     }
     
     /// Finds the loudest frequency bin within ``frequencyRange``.

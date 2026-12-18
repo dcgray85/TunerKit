@@ -5,7 +5,13 @@
 //  Created by Daniel Gray on 12/6/26.
 //
 
-import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// Plays a synthetic guitar string instead of the microphone, for previews
 /// and the simulator.  The pitch drifts slowly around `note` so the needle moves.

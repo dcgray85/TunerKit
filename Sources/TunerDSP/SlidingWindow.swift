@@ -5,7 +5,6 @@
 //  Created by Daniel Gray on 12/2/26.
 //
 
-import Foundation
 
 nonisolated
 public struct SlidingWindow {

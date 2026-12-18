@@ -6,7 +6,6 @@
 //  to show out. Shared by the iOS view model and, later, the Android app.
 //
 
-import Foundation
 import TunerDSP
 
 /// What the tuner shows, from one reading to the next: the note and its

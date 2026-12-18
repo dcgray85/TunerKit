@@ -5,7 +5,13 @@
 //  Created by Daniel Gray on 12/1/26.
 //
 
-import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 nonisolated
 public struct Note: Hashable, Sendable {

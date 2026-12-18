@@ -3,7 +3,13 @@
 //  TunerKit
 //
 
-import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Android)
+import Android
+#elseif canImport(Glibc)
+import Glibc
+#endif
 
 /// A set of strings to tune to. In string mode, every reading is matched to
 /// the nearest string, however far out of tune it is.
