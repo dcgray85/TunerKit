@@ -25,12 +25,17 @@ public enum MicrophoneError: LocalizedError {
         case .alreadyRunning:
             "It's already listening."
         case .noInputAvailable:
-            "No microphone input is available. Another app or a phone call may be using it. Close it, then quit and reopen the tuner."
+            "No microphone input is available. Another app or a phone call may be using it. Close it, then switch back to GetN2n."
         }
     }
 }
 
 /// Captures audio from the device microphone.
+///
+/// If the audio is cut off while running (an interruption such as a phone
+/// call or Siri ends, or the route changes, e.g. AirPods connect), the
+/// engine has stopped and the format may have changed, so the stream
+/// finishes: call `stop()`, then `start()` again for a fresh one.
 @MainActor
 public final class MicrophoneSource: AudioSource {
     
@@ -40,6 +45,14 @@ public final class MicrophoneSource: AudioSource {
     /// whoever loops over `AudioStream.chunks` receives them.
     private var continuation: AsyncStream<[Float]>.Continuation?
 
+    /// Watches for the audio being cut off while running.
+    private var observers: [any NSObjectProtocol] = []
+
+    /// The audio session's release after the last `stop()`. Releasing can
+    /// take a moment, so it runs in the background; `start()` waits for it,
+    /// or it could land after the new start and switch the session off.
+    private var deactivation: Task<Void, Never>?
+
     public init() {}
     
     public func start() async throws -> AudioStream {
@@ -47,6 +60,8 @@ public final class MicrophoneSource: AudioSource {
             throw MicrophoneError.alreadyRunning
         }
         
+        await deactivation?.value
+        deactivation = nil
         try await setAudioSessionActive(true)
         
         let input = engine.inputNode
@@ -73,6 +88,7 @@ public final class MicrophoneSource: AudioSource {
         
         engine.prepare()
         try engine.start()
+        watchForCutOff()
         
         return AudioStream(
             sampleRate: format.sampleRate,
@@ -81,13 +97,42 @@ public final class MicrophoneSource: AudioSource {
     }
     
     public func stop() {
+        observers.forEach(NotificationCenter.default.removeObserver)
+        observers = []
         engine.inputNode.removeTap(onBus: 0)
         engine.stop()
         continuation?.finish()
         continuation = nil
-        Task {
+        let previous = deactivation
+        deactivation = Task {
+            await previous?.value
             try? await setAudioSessionActive(false)
         }
+    }
+
+    /// Finishes the stream when the audio is cut off for good: the engine
+    /// configuration changed (a new route; the engine has stopped), or an
+    /// interruption ended (the engine stopped when it began). While the
+    /// interruption lasts, the stream just goes quiet and the note fades.
+    ///
+    /// An interruption's end arrives as a resumption recommendation (iOS 27).
+    /// The tuner restarts whatever it recommends: the recommendation is about
+    /// resuming playback, and the user is in the app waiting to tune. If the
+    /// microphone still isn't available, the restart says so.
+    private func watchForCutOff() {
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.continuation?.finish() }
+        })
+        #if os(iOS)
+        observers.append(center.addObserver(
+            forName: AVAudioSession.resumptionRecommendationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.continuation?.finish() }
+        })
+        #endif
     }
     
     nonisolated

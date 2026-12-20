@@ -21,7 +21,9 @@ public struct AudioStream: Sendable {
     }
 }
 
-/// Anything that can supply audio:  the real microphone, or a fake for tests and previews
+/// Anything that can supply audio:  the real microphone, or a fake for tests and previews.
+/// The stream normally runs until `stop()`. If it finishes on its own, the audio
+/// was cut off (an interruption, a route change): call `stop()`, then `start()` again.
 /// Main-actor isolated, as the app's UI drives it.
 @MainActor
 public protocol AudioSource {
