@@ -34,6 +34,10 @@ swift test --filter TunerDSPTests.PitchDetectorTests
 swift test -Xswiftc -DTUNERKIT_PORTABLE_FFT
 ```
 
+**CI** (`.github/workflows/ci.yml`, on pushes to `main` and on pull requests):
+- **macOS** on GitHub's `xcode-27` runner: `swift test` with both FFTs, and the bridge's tests (`AndroidBridge`, with JDK 25 for jextract).
+- **Android** through Swift's official `swiftlang/github-workflows` `swift_package_test.yml`, pinned to a release tag: it builds for ARM64 and x86_64 with the Swift 6.4 SDK for Android, then runs the tests on an x86_64 emulator. When moving to a new Swift version, update `android_sdk_versions` and the tag.
+
 ### Android
 
 The package also builds with the **Swift SDK for Android**. Xcode's toolchain can't target Android, so this uses the open-source toolchain from `swiftly`, whose version must match the SDK's exactly.

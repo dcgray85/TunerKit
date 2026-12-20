@@ -1,0 +1,52 @@
+# Builds and tests TunerKit for the two places it ships: Apple (the iOS app)
+# and Android (the Android app, through AndroidBridge). Android catches
+# Apple-only code creeping into the shared targets.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # macOS 27 with Xcode 27, matching the package's platforms. Swift's shared
+  # workflow runs its macOS jobs on swiftlang's own runners, so this is ours.
+  macos:
+    name: macOS (Xcode 27)
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test (Accelerate FFT)
+        run: swift test
+      - name: Test (portable FFT, as on Android)
+        run: swift test -Xswiftc -DTUNERKIT_PORTABLE_FFT
+      # The Kotlin bridge: jextract needs a JDK to generate the Java wrappers.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: "25"
+      - name: Test the Kotlin bridge
+        working-directory: AndroidBridge
+        run: swift test
+
+  # Swift's official workflow: builds with the Swift SDK for Android for
+  # ARM64 and x86_64, then runs the tests on an x86_64 Android emulator.
+  android:
+    name: Android
+    uses: swiftlang/github-workflows/.github/workflows/swift_package_test.yml@0.0.19
+    with:
+      enable_android_sdk_build: true
+      enable_android_sdk_checks: true
+      android_sdk_versions: '["6.4"]'
+      # Only Android here; macOS is the job above.
+      enable_linux_checks: false
+      enable_windows_checks: false
