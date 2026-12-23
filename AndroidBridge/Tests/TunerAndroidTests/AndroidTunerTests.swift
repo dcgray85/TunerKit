@@ -38,10 +38,11 @@ struct AndroidTunerTests {
 
     @Test("Starts listening, with nothing heard")
     func startsListening() {
-        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard")
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard", twelveString: false)
         #expect(tuner.stateKind == 0)
         #expect(tuner.noteName == "")
-        #expect(tuner.heardString == -1)
+        #expect(tuner.heardMask == 0)
+        #expect(tuner.stringsPerCourse == 1)
         #expect(tuner.tunedMask == 0)
         #expect(tuner.tuningName == "Standard")
         #expect(tuner.stringNames == ["E", "A", "D", "G", "B", "E"])
@@ -49,13 +50,13 @@ struct AndroidTunerTests {
 
     @Test("Reports the note, octave, string and cents of a slightly flat A")
     func hearsNote() {
-        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard")
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard", twelveString: false)
         play(tuner, 110 * pow(2, -15.0 / 1200))
 
         #expect(tuner.stateKind == 1)
         #expect(tuner.noteName == "A")
         #expect(tuner.octave == 2)
-        #expect(tuner.heardString == 1)
+        #expect(tuner.heardMask == 1 << 1)
         #expect(abs(tuner.cents + 15) < 1)
         #expect(!tuner.isInTune)
         #expect(tuner.tunedMask == 0)
@@ -63,7 +64,7 @@ struct AndroidTunerTests {
 
     @Test("A string held in tune gets its bit in the mask")
     func checksString() {
-        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard")
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard", twelveString: false)
         play(tuner, Note(midiNumber: 50).frequency)   // D3, string 2
 
         #expect(tuner.isInTune)
@@ -74,7 +75,7 @@ struct AndroidTunerTests {
     @Test("All six strings in tune: the mask fills and celebrations goes up once")
     func celebrates() throws {
         let tuning = try #require(Tuning.named("Drop D"))
-        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: tuning.name)
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: tuning.name, twelveString: false)
         for string in tuning.strings {
             play(tuner, string.frequency)
             silence(tuner, seconds: 3)   // let the string fade, as between plucks
@@ -87,7 +88,7 @@ struct AndroidTunerTests {
 
     @Test("When the string goes quiet the note stays, faded")
     func fades() {
-        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard")
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard", twelveString: false)
         play(tuner, 82.4069)
         silence(tuner, seconds: 4)
 
@@ -97,17 +98,17 @@ struct AndroidTunerTests {
 
     @Test("Notes use the tuning's flats")
     func flats() {
-        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Half Step Down")
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Half Step Down", twelveString: false)
         play(tuner, Note(midiNumber: 39).frequency)   // Eb2
 
         #expect(tuner.noteName == "Eb")
-        #expect(tuner.heardString == 0)
+        #expect(tuner.heardMask == 1 << 0)
         #expect(tuner.stringNames.first == "Eb")
     }
 
     @Test("Changing tuning or starting over clears the checks and the note")
     func clears() {
-        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard")
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard", twelveString: false)
         play(tuner, 110)
         #expect(tuner.tunedMask != 0)
 
@@ -117,7 +118,7 @@ struct AndroidTunerTests {
         #expect(tuner.tuningName == "Standard")
 
         play(tuner, 110)
-        tuner.setTuning(name: "DADGAD")
+        tuner.setTuning(name: "DADGAD", twelveString: false)
         #expect(tuner.tunedMask == 0)
         #expect(tuner.tuningName == "DADGAD")
         #expect(tuner.stringNames == ["D", "A", "D", "G", "A", "D"])
@@ -125,12 +126,13 @@ struct AndroidTunerTests {
 
     @Test("An unknown tuning name means chromatic: nearest note, no strings")
     func chromatic() {
-        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "")
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "", twelveString: false)
         play(tuner, 440)
 
         #expect(tuner.noteName == "A")
         #expect(tuner.octave == 4)
-        #expect(tuner.heardString == -1)
+        #expect(tuner.heardMask == 0)
+        #expect(tuner.stringsPerCourse == 0)
         #expect(tuner.stringNames.isEmpty)
         #expect(tuner.tuningName == "")
     }
@@ -138,7 +140,53 @@ struct AndroidTunerTests {
     @Test("Lists the tunings and their strings")
     func tunings() {
         #expect(AndroidTuner.tuningNames() == Tuning.all.map(\.name))
-        #expect(AndroidTuner.stringNames(tuningName: "Open G") == ["D", "G", "D", "G", "B", "D"])
-        #expect(AndroidTuner.stringNames(tuningName: "nope").isEmpty)
+        #expect(AndroidTuner.stringNames(tuningName: "Open G", twelveString: false) == ["D", "G", "D", "G", "B", "D"])
+        #expect(AndroidTuner.stringNames(tuningName: "nope", twelveString: true).isEmpty)
+    }
+
+    @Test("A 12-string lists its strings in pairs, the thicker string first")
+    func twelveStringNames() {
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard", twelveString: true)
+
+        #expect(tuner.stringsPerCourse == 2)
+        #expect(tuner.stringNames == ["E", "E", "A", "A", "D", "D", "G", "G", "B", "B", "E", "E"])
+        #expect(AndroidTuner.stringNames(tuningName: "Half Step Down", twelveString: true).count == 12)
+    }
+
+    @Test("A unison pair is heard as both strings; each pluck held in tune checks one")
+    func unisonPair() {
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard", twelveString: true)
+        let b3 = Note(midiNumber: 59).frequency
+
+        play(tuner, b3)
+        #expect(tuner.heardMask == 0b11 << 8)
+        #expect(tuner.tunedMask == 1 << 8)
+
+        silence(tuner, seconds: 3)
+        play(tuner, b3)
+        #expect(tuner.tunedMask == 0b11 << 8)
+    }
+
+    @Test("The octave string is told apart from its partner")
+    func octaveString() {
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard", twelveString: true)
+
+        play(tuner, Note(midiNumber: 55 + 12).frequency)   // G4, the G pair's octave string
+
+        #expect(tuner.heardMask == 1 << 7)
+        #expect(tuner.octave == 4)
+        #expect(tuner.tunedMask == 1 << 7)
+    }
+
+    @Test("Switching to 12 strings clears the checks")
+    func switchToTwelve() {
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard", twelveString: false)
+        play(tuner, 110)
+        #expect(tuner.tunedMask != 0)
+
+        tuner.setTuning(name: "Standard", twelveString: true)
+
+        #expect(tuner.tunedMask == 0)
+        #expect(tuner.stringsPerCourse == 2)
     }
 }

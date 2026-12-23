@@ -89,9 +89,12 @@ public struct PitchTracker {
         // With a tuning, match the nearest string; otherwise the nearest chromatic
         // note. A pitch too far from every string (a voice, say) is no reading,
         // and doesn't fall back to chromatic.
-        let reading = pitch(of: newest).flatMap { hz -> PitchReading? in
+        let reading = pitch(of: newest).flatMap { detection -> PitchReading? in
+            let hz = detection.frequency
             let match = if let tuning { tuning.nearestString(to: hz) } else { Note.nearest(to: hz) }
-            return match.map { PitchReading(frequency: hz, note: $0.note, cents: $0.cents) }
+            return match.map {
+                PitchReading(frequency: hz, note: $0.note, cents: $0.cents, level: detection.level)
+            }
         }
         
         if let reading {
@@ -106,7 +109,7 @@ public struct PitchTracker {
     
     /// The window's pitch, or nil. Loud windows are always analyzed; quiet
     /// ones only count if they continue the note already being followed.
-    private func pitch(of samples: [Float]) -> Double? {
+    private func pitch(of samples: [Float]) -> PitchDetector.Detection? {
         guard let detection = detector.detection(in: samples) else { return nil }
         let hz = detection.frequency
 
@@ -114,9 +117,9 @@ public struct PitchTracker {
         // that's already fading by the time the window fills still counts,
         // but the tail of an older, louder note doesn't lend its loudness
         // to a faint new pitch.
-        if detection.level >= startRMS { return hz }
+        if detection.level >= startRMS { return detection }
         
         guard let lastHz, abs(1200 * log2(hz / lastHz)) <= followCents else { return nil }
-        return hz
+        return detection
     }
 }

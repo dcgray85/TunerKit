@@ -18,10 +18,11 @@ public final class AndroidTuner {
     private var tracker: PitchTracker
     private var session: TunerSession
 
-    /// Starts listening in `tuningName` (see `tuningNames()`); an unknown
-    /// name means chromatic, matching readings to the nearest note.
-    public init(sampleRate: Int32, tuningName: String) {
-        let tuning = Tuning.named(tuningName)
+    /// Starts listening in `tuningName` (see `tuningNames()`), on a
+    /// 12-string guitar if `twelveString`; an unknown name means chromatic,
+    /// matching readings to the nearest note.
+    public init(sampleRate: Int32, tuningName: String, twelveString: Bool) {
+        let tuning = Tuning.named(tuningName, twelveString: twelveString)
         tracker = PitchTracker(sampleRate: Double(sampleRate), tuning: tuning)
         session = TunerSession(tuning: tuning)
         session.begin()
@@ -37,9 +38,10 @@ public final class AndroidTuner {
         }
     }
 
-    /// Switches tuning; clears the checks, as on iOS.
-    public func setTuning(name: String) {
-        let tuning = Tuning.named(name)
+    /// Switches tuning, or between six and 12 strings; clears the checks,
+    /// as on iOS.
+    public func setTuning(name: String, twelveString: Bool) {
+        let tuning = Tuning.named(name, twelveString: twelveString)
         tracker.setTuning(tuning)
         session.tuning = tuning
     }
@@ -54,6 +56,10 @@ public final class AndroidTuner {
 
     /// The tuning in use ("" in chromatic mode).
     public var tuningName: String { session.tuning?.name ?? "" }
+
+    /// Strings in each course: 1 on a six-string, 2 on a 12-string (0 in
+    /// chromatic mode). `stringNames` lists each course's strings together.
+    public var stringsPerCourse: Int32 { Int32(session.tuning?.stringsPerCourse ?? 0) }
 
     /// 0 listening (nothing heard yet), 1 hearing a note, 2 faded (the
     /// last note, its string now silent).
@@ -85,15 +91,17 @@ public final class AndroidTuner {
     /// The note shown is within the in-tune band (±2 cents).
     public var isInTune: Bool { session.isInTune }
 
-    /// The position in `stringNames` of the string being heard, or -1.
-    public var heardString: Int32 {
-        guard let note = heardNote,
-              let index = session.tuning?.strings.firstIndex(of: note) else { return -1 }
-        return Int32(index)
+    /// One bit per string, as in `stringNames` (bit 0 first): set for the
+    /// string being heard. Strings tuned to the same note (a 12-string's
+    /// unison pairs) can't be told apart, so all of theirs are set. 0 when
+    /// nothing is heard.
+    public var heardMask: Int32 {
+        guard let note = heardNote, let strings = session.tuning?.strings else { return 0 }
+        return strings.indices.reduce(0) { strings[$1] == note ? $0 | (1 << Int32($1)) : $0 }
     }
 
-    /// One bit per string, low string first (bit 0): set once that string
-    /// has been held in tune.
+    /// One bit per string, as in `stringNames` (bit 0 first): set once that
+    /// string has been held in tune.
     public var tunedMask: Int32 {
         session.tunedStrings.reduce(0) { $0 | (1 << Int32($1)) }
     }
@@ -106,7 +114,8 @@ public final class AndroidTuner {
     public var celebrations: Int32 { Int32(session.celebrations) }
 
     /// The current tuning's strings, low to high, named as guitarists name
-    /// them in that tuning (e.g. "Eb" in Half Step Down). Empty in chromatic mode.
+    /// them in that tuning (e.g. "Eb" in Half Step Down). On a 12-string,
+    /// each pair together, its thicker string first. Empty in chromatic mode.
     public var stringNames: [String] {
         session.tuning.map { tuning in tuning.strings.map { tuning.name(of: $0) } } ?? []
     }
@@ -118,9 +127,10 @@ public final class AndroidTuner {
         Tuning.all.map(\.name)
     }
 
-    /// `tuningName`'s strings, low to high; empty for an unknown name.
-    public static func stringNames(tuningName: String) -> [String] {
-        guard let tuning = Tuning.named(tuningName) else { return [] }
+    /// `tuningName`'s strings, low to high, as `stringNames` lists them;
+    /// empty for an unknown name.
+    public static func stringNames(tuningName: String, twelveString: Bool) -> [String] {
+        guard let tuning = Tuning.named(tuningName, twelveString: twelveString) else { return [] }
         return tuning.strings.map { tuning.name(of: $0) }
     }
 

@@ -374,3 +374,72 @@ struct OutsideTheStringsTests {
         #expect(heard.allSatisfy { $0.note == Note(midiNumber: 64) })
     }
 }
+
+// MARK: - Loudness, for telling plucks apart
+
+struct PluckLevelTests {
+
+    /// The readings of `samples`, fed in mic-sized chunks to a tracker.
+    private func readings(_ samples: [Float]) -> [PitchReading] {
+        var tracker = PitchTracker(sampleRate: Config.sampleRate, tuning: Tuning.standard.twelveString)
+        return chunked(samples, size: Config.chunkSize).flatMap { tracker.process($0) }.compactMap { $0 }
+    }
+
+    /// Whether any reading is at least `factor` times the quietest before it:
+    /// what `TunerSession` counts as a fresh pluck.
+    private func rises(_ readings: [PitchReading], by factor: Float) -> [Int] {
+        var quietest = Float.infinity
+        var rises: [Int] = []
+        for (index, reading) in readings.enumerated() {
+            if reading.level >= factor * quietest { rises.append(index); quietest = reading.level }
+            quietest = min(quietest, reading.level)
+        }
+        return rises
+    }
+
+    @Test("Readings carry the pitch's level")
+    func carriesLevel() {
+        let samples = ringing(110, startCents: 0, endCents: 0,
+                              seconds: 1, startRMS: 0.01, decayPerSecond: 0)
+
+        let heard = readings(samples)
+
+        #expect(!heard.isEmpty)
+        #expect(heard.allSatisfy { abs($0.level - 0.01) < 0.002 })
+    }
+
+    @Test("A pluck ringing down never rises 3 times above its quietest")
+    func ringingDoesNotRise() {
+        // Starting after silence, as a real pluck does: the level climbs
+        // while the window fills, then only falls.
+        let samples = TestSignal.silence(count: 24_000)
+            + ringing(246.9417, startCents: 0, endCents: 0,
+                      seconds: 4, startRMS: 0.01, decayPerSecond: 1)
+
+        let heard = readings(samples)
+        let loudest = heard.indices.max { heard[$0].level < heard[$1].level }!
+
+        #expect(heard.count > 30)
+        #expect(rises(heard, by: 3).allSatisfy { $0 <= loudest })
+    }
+
+    @Test("Plucking the second string of a unison pair while the first rings is a 3-times rise")
+    func secondPluckRises() {
+        // B3 plucked, tuned for 2 s while it rings down, then its unison
+        // partner plucked with the first still ringing.
+        let first = ringing(246.9417, startCents: 0, endCents: 0,
+                            seconds: 4, startRMS: 0.01, decayPerSecond: 1)
+        let second = TestSignal.silence(count: 96_000)
+            + ringing(246.9417, startCents: 0, endCents: 0,
+                      seconds: 2, startRMS: 0.01, decayPerSecond: 1)
+        let samples = TestSignal.mix(first, second)
+
+        let heard = readings(samples)
+        let rise = rises(heard, by: 3)
+
+        #expect(heard.allSatisfy { $0.note == Note(midiNumber: 59) })
+        #expect(rise.count == 1)
+        // Readings come every 0.1 s, and the second pluck starts at 2 s.
+        #expect(rise.allSatisfy { (18...24).contains($0) })
+    }
+}

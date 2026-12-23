@@ -38,27 +38,27 @@ public class TunerBridgeCheck {
         String[] tunings = AndroidTuner.tuningNames();
         System.out.println("Tunings: " + Arrays.toString(tunings));
         check(tunings.length == 8 && tunings[0].equals("Standard"), "tuningNames() lists 8, Standard first");
-        check(Arrays.equals(AndroidTuner.stringNames("Half Step Down"),
+        check(Arrays.equals(AndroidTuner.stringNames("Half Step Down", false),
                             new String[] {"Eb", "Ab", "Db", "Gb", "Bb", "Eb"}), "stringNames() uses flats");
 
         try (var arena = SwiftArena.ofConfined()) {
-            AndroidTuner tuner = AndroidTuner.init(SAMPLE_RATE, "Standard", arena);
+            AndroidTuner tuner = AndroidTuner.init(SAMPLE_RATE, "Standard", false, arena);
             check(tuner.getStateKind() == 0, "starts listening");
 
             double sharpG = 195.9977 * Math.pow(2, 8.0 / 1200);   // G3, 8 cents sharp
             for (float[] chunk : pluck(sharpG, 2)) tuner.process(chunk);
-            System.out.printf("Heard %s%d, %+.2f cents, string %d%n",
-                    tuner.getNoteName(), tuner.getOctave(), tuner.getCents(), tuner.getHeardString());
+            System.out.printf("Heard %s%d, %+.2f cents, heard mask %d%n",
+                    tuner.getNoteName(), tuner.getOctave(), tuner.getCents(), tuner.getHeardMask());
             check(tuner.getStateKind() == 1, "hearing");
             check(tuner.getNoteName().equals("G") && tuner.getOctave() == 3, "G3");
-            check(tuner.getHeardString() == 3, "string 3");
+            check(tuner.getHeardMask() == 1 << 3, "string 3");
             check(Math.abs(tuner.getCents() - 8) < 1, "8 cents sharp");
             check(!tuner.isInTune() && tuner.getTunedMask() == 0, "not in tune, no checks");
 
             for (float[] chunk : pluck(195.9977, 2)) tuner.process(chunk);
             check(tuner.isInTune() && tuner.getTunedMask() == 1 << 3, "in tune: string 3 checked");
 
-            tuner.setTuning("DADGAD");
+            tuner.setTuning("DADGAD", false);
             check(tuner.getTunedMask() == 0 && tuner.getTuningName().equals("DADGAD"), "setTuning clears");
             check(String.join("", tuner.getStringNames()).equals("DADGAD"), "getStringNames()");
         }

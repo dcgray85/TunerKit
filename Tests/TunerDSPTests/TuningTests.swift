@@ -185,3 +185,83 @@ struct TuningTests {
         #expect(Tuning.standard.nearestString(to: hz) == nil)
     }
 }
+
+struct TwelveStringTuningTests {
+
+    private func spelled(_ tuning: Tuning) -> String {
+        tuning.strings.map { "\(tuning.name(of: $0))\($0.octave)" }.joined(separator: " ")
+    }
+
+    @Test("12-string standard: the four low pairs in octaves, B and E in unison")
+    func standard() {
+        #expect(spelled(Tuning.standard.twelveString)
+                == "E2 E3 A2 A3 D3 D4 G3 G4 B3 B3 E4 E4")
+    }
+
+    @Test("Every tuning's 12-string version pairs its strings the same way",
+          arguments: Tuning.all)
+    func everyTuning(_ six: Tuning) {
+        let twelve = six.twelveString
+
+        #expect(twelve.name == six.name)
+        #expect(twelve.accidentals == six.accidentals)
+        #expect(twelve.isTwelveString)
+        #expect(twelve.strings.count == 12)
+        #expect(twelve.courses.count == 6)
+        for (course, range) in twelve.courses.enumerated() {
+            let main = six.strings[course]
+            let pair = twelve.strings[range]
+            let gap = course < 4 ? 12 : 0          // an octave up, or unison
+            #expect(pair.map(\.midiNumber) == [main.midiNumber, main.midiNumber + gap])
+        }
+    }
+
+    @Test("Half step down keeps its flats on 12 strings")
+    func halfStepDown() {
+        #expect(spelled(Tuning.halfStepDown.twelveString)
+                == "Eb2 Eb3 Ab2 Ab3 Db3 Db4 Gb3 Gb4 Bb3 Bb3 Eb4 Eb4")
+    }
+
+    @Test("A six-string has one string per course; a 12-string, pairs")
+    func courses() {
+        #expect(Tuning.standard.courses == [0..<1, 1..<2, 2..<3, 3..<4, 4..<5, 5..<6])
+        #expect(Tuning.standard.twelveString.courses
+                == [0..<2, 2..<4, 4..<6, 6..<8, 8..<10, 10..<12])
+        #expect(!Tuning.standard.isTwelveString)
+    }
+
+    @Test("A 12-string's 12-string version is itself")
+    func idempotent() {
+        let twelve = Tuning.dadgad.twelveString
+        #expect(twelve.twelveString == twelve)
+    }
+
+    @Test("A 12-string tuning isn't equal to its six-string version")
+    func distinct() {
+        #expect(Tuning.standard.twelveString != Tuning.standard)
+    }
+
+    @Test("A saved name finds the 12-string version when asked")
+    func named() {
+        #expect(Tuning.named("Open G", twelveString: true) == Tuning.openG.twelveString)
+        #expect(Tuning.named("Open G", twelveString: false) == .openG)
+        #expect(Tuning.named("Nashville", twelveString: true) == nil)
+    }
+
+    @Test("Each string of a 12-string is matched, the high octave strings included",
+          arguments: Tuning.standard.twelveString.strings)
+    func matchesEveryString(_ string: Note) throws {
+        let match = try #require(Tuning.standard.twelveString.nearestString(to: string.frequency))
+        #expect(match.note == string)
+        #expect(abs(match.cents) < 0.001)
+    }
+
+    @Test("The low E and its octave string are told apart")
+    func octavePair() throws {
+        let twelve = Tuning.standard.twelveString
+        let low = try #require(twelve.nearestString(to: frequency(e2, offsetBy: -20)))
+        let high = try #require(twelve.nearestString(to: frequency(Note(midiNumber: 52), offsetBy: 20)))
+        #expect(low.note == e2)
+        #expect(high.note == Note(midiNumber: 52))
+    }
+}

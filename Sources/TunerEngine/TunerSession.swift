@@ -48,6 +48,10 @@ nonisolated public struct TunerSession: Sendable {
     /// Positions in `tuning.strings` that have been held in tune: each one
     /// gets a check mark. Cleared when the tuning changes; never saved,
     /// since strings drift between sessions.
+    ///
+    /// Strings tuned to the same note (a 12-string's unison pairs, or the
+    /// three D4s of 12-string DADGAD) can't be told apart by ear, so each
+    /// pluck held in tune checks one more of them, lowest position first.
     public private(set) var tunedStrings: Set<Int> = []
 
     /// Every string of the tuning has its check. Off in chromatic mode.
@@ -69,15 +73,24 @@ nonisolated public struct TunerSession: Sendable {
     private let inTuneCents: Double
     private let outOfTuneCents: Double
     private let holdReadings: Int
+    private let pluckRise: Float
 
     /// How many quiet windows in a row we've seen.
     private var quietCount = 0
 
-    /// The string being heard (its position) and how many readings in a row
-    /// it has been in tune, or clearly out of tune.
-    private var runString: Int?
+    /// The current pluck: its note, and how many readings in a row it has
+    /// been in tune, or clearly out of tune.
+    private var runNote: Note?
     private var inTuneRun = 0
     private var outOfTuneRun = 0
+
+    /// The string whose check this pluck earned or lost, once it has. A
+    /// pluck counts for one string only, even when several share its note.
+    private var runString: Int?
+
+    /// The quietest the pluck has been: a reading `pluckRise` times louder
+    /// is a fresh pluck.
+    private var runQuietest = Float.infinity
 
     /// - Parameters:
     ///   - tuning: Strings to match readings to (guitar mode).
@@ -93,12 +106,18 @@ nonisolated public struct TunerSession: Sendable {
     ///     flicker, and a fresh pluck's few cents of sharpness don't count.
     ///   - holdReadings: Readings in a row needed to earn or lose a check.
     ///     5 is ~0.5 s: a needle sweeping through zero doesn't count.
+    ///   - pluckRise: How many times louder than the quietest so far a
+    ///     reading must be to count as a fresh pluck, even with no silence
+    ///     between: the next string of a unison pair, plucked while the
+    ///     first still rings. 3 (about 10 dB) is far more than a ringing
+    ///     string wavers by.
     public init(tuning: Tuning? = .standard,
          smoothing: Double = 0.3,
          silenceWindows: Int = 20,
          inTuneCents: Double = 2,
          outOfTuneCents: Double = 5,
-         holdReadings: Int = 5
+         holdReadings: Int = 5,
+         pluckRise: Float = 3
     ) {
         self.tuning = tuning
         self.smoothing = smoothing
@@ -106,6 +125,7 @@ nonisolated public struct TunerSession: Sendable {
         self.inTuneCents = inTuneCents
         self.outOfTuneCents = outOfTuneCents
         self.holdReadings = holdReadings
+        self.pluckRise = pluckRise
     }
 
     /// The audio has started: nothing heard yet.
@@ -146,7 +166,7 @@ nonisolated public struct TunerSession: Sendable {
         }
 
         if case .hearing(let note, let cents) = state {
-            track(note, cents: cents)
+            track(note, cents: cents, level: reading.level)
         }
     }
 
@@ -160,16 +180,21 @@ nonisolated public struct TunerSession: Sendable {
         if state != .idle, !isFailed { state = .listening }
     }
 
-    /// Earns or loses the heard string's check. Judged on the smoothed
-    /// cents, the same value the needle shows.
-    private mutating func track(_ note: Note, cents: Double) {
-        // By position. Six-string tunings never repeat a note; a 12-string's
-        // unison pairs will need checks per pair.
-        guard let index = tuning?.strings.firstIndex(of: note) else { return }
-        if index != runString {
+    /// Earns or loses a check for the heard note's string. Judged on the
+    /// smoothed cents, the same value the needle shows.
+    private mutating func track(_ note: Note, cents: Double, level: Float) {
+        // Every string tuned to this note: the one plucked could be any of them.
+        guard let strings = tuning?.strings else { return }
+        let candidates = strings.indices.filter { strings[$0] == note }
+        guard !candidates.isEmpty else { return }
+
+        // A level of 0 is unknown, and never a fresh pluck.
+        let isFreshPluck = level > 0 && level >= pluckRise * runQuietest
+        if note != runNote || isFreshPluck {
             resetRun()
-            runString = index
+            runNote = note
         }
+        if level > 0 { runQuietest = min(runQuietest, level) }
 
         if abs(cents) <= inTuneCents {
             inTuneRun += 1
@@ -185,9 +210,14 @@ nonisolated public struct TunerSession: Sendable {
 
         let wasAllInTune = allInTune
         if inTuneRun >= holdReadings {
-            tunedStrings.insert(index)
+            // A pluck held in tune checks the first string of its note still
+            // without a check; plucking the next one checks the next.
+            runString = runString ?? candidates.first { !tunedStrings.contains($0) }
+            if let runString { tunedStrings.insert(runString) }
         } else if outOfTuneRun >= holdReadings {
-            tunedStrings.remove(index)
+            // One of them is out of tune: take a check away, the last given.
+            runString = runString ?? candidates.last { tunedStrings.contains($0) }
+            if let runString { tunedStrings.remove(runString) }
         }
         if allInTune, !wasAllInTune {
             celebrations += 1
@@ -195,8 +225,10 @@ nonisolated public struct TunerSession: Sendable {
     }
 
     private mutating func resetRun() {
+        runNote = nil
         runString = nil
         inTuneRun = 0
         outOfTuneRun = 0
+        runQuietest = .infinity
     }
 }

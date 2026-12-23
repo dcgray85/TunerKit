@@ -55,13 +55,13 @@ The package also builds with the **Swift SDK for Android**. Xcode's toolchain ca
 A separate package, `TunerAndroidBridge`, that depends on this one by path. Keeping it separate means iOS apps using TunerKit never fetch or build swift-java, because SwiftPM resolves every dependency a package declares.
 
 - **`AndroidTuner`** (target `TunerAndroid`, a dynamic library) is the tuner behind one class: `PitchTracker` plus `TunerSession`.
-  - **Input:** `process(samples:)` with `[Float]` chunks, `setTuning(name:)` and `startOver()`.
-  - **Output:** plain values such as `stateKind`, `noteName`, `octave`, `cents`, `isInTune`, `heardString`, `tunedMask` (bit *n* for string *n*), `allInTune`, `celebrations` and `stringNames`; plus the static `tuningNames()` and `stringNames(tuningName:)`.
+  - **Input:** `process(samples:)` with `[Float]` chunks, `setTuning(name:twelveString:)` and `startOver()`.
+  - **Output:** plain values such as `stateKind`, `noteName`, `octave`, `cents`, `isInTune`, `heardMask` and `tunedMask` (bit *n* for string *n*), `allInTune`, `celebrations`, `stringNames` and `stringsPerCourse`; plus the static `tuningNames()` and `stringNames(tuningName:twelveString:)`.
   - It isn't thread-safe: call it from one thread.
 - **Keep its public API to JNI-friendly types:** numbers, `Bool`, `String`, `[Float]` and `[String]`. Every public declaration in the target is exported to Java, so keep everything else internal.
 - **The Java wrapper:** swift-java's `JExtractSwiftPlugin` (pinned at 0.7.0, JNI mode, configured in `Sources/TunerAndroid/swift-java.config`) generates `com.dcgray.tunerkit.AndroidTuner` at each build. The output goes to `.build/plugins/outputs/androidbridge/TunerAndroid/destination/JExtractSwiftPlugin/src/generated/java`.
   - The Java targets level 17.
-  - Memory is explicit: `AndroidTuner.init(sampleRate, tuningName, arena)` with a `SwiftArena`, freed when the arena closes.
+  - Memory is explicit: `AndroidTuner.init(sampleRate, tuningName, twelveString, arena)` with a `SwiftArena`, freed when the arena closes.
   - The Java side also needs **SwiftKitCore** (`org.swift.swiftkit.core`), which isn't published yet. Compile it from `.build/checkouts/swift-java/SwiftKitCore`, or publish it to Maven Local.
 - **Building it needs JDK 25,** which the plugin requires: set `JAVA_HOME`, for example with `$(/usr/libexec/java_home -v 25)`.
 - **Tests:**
@@ -80,10 +80,12 @@ Package code is `nonisolated` by default (unlike the app, which defaults to Main
 2. **`PitchTracker`** (a synchronous value type, which the Android bridge calls directly) feeds chunks into a `SlidingWindow` (16,384 samples, hop of 2,048), and analyzes only the newest complete window. A new note needs `startRMS` on the pitch's own level (`Detection.level`). Quieter windows only continue a note within `followCents`, with `followGrace` missed windows allowed. **`PitchAnalyzer`** is a thin actor around it, for Swift concurrency: `readings(from:)` turns an `AudioStream` into a stream of readings.
 3. **`PitchDetector`**: RMS floor → Hann window and FFT → harmonic product spectrum → loudest-bin fallback (`fundamentalThreshold`) → clarity check (`minimumClarity`) → parabolic refinement, only on a true hilltop. Searches 60–1500 Hz. The FFT is `PowerSpectrum` (`Spectrum.swift`): vDSP where Accelerate exists, otherwise `PortableRealFFT`, pure Swift. Both return the textbook `|X[k]|²` scale. The window, multiply and RMS are plain Swift (`Signal`) everywhere, so only the FFT differs between platforms. `PitchDetector`'s internal `init(..., backend:)` picks one, for tests.
 4. **Matching:** `Tuning.nearestString(to:)` matches by cents, and gives nothing more than 300 cents from every string. `Note.nearest(to:)` is the chromatic version. `Note` is MIDI-based (A4 = 69 = 440 Hz). `Tuning.name(of:)` spells notes with the tuning's sharps or flats.
+   - **12-string:** `tuning.twelveString` pairs each string, as on a standard 12-string: the four low strings with one an octave up, the top two in unison. `strings` then lists all 12, each pair together, thicker string first; `stringsPerCourse` is 2 and `courses` gives each pair's positions. Strings can share a note (the unison pairs, and across pairs in tunings like DADGAD), and readings can't tell those apart.
 5. **`TunerSession`** (value type): `idle`, `listening`, `hearing`, `faded` or `failed`.
    - Smoothing blends the cents of the same note.
    - After `silenceWindows` quiet readings, the note fades.
    - Per-string checks: earned after `holdReadings` readings in a row within `inTuneCents`, lost after as many past `outOfTuneCents`.
+   - Strings that share a note get their checks one pluck at a time: a pluck held in tune checks the first of them still unchecked, and one held out of tune takes the last check given. A new pluck is a different note, a quiet reading, or a reading `pluckRise` (3) times louder than the pluck's quietest so far (`PitchReading.level`), which catches the second string of a pair plucked while the first still rings.
    - `celebrations` goes up once each time all strings are checked.
    - `startOver()` clears the checks and note, and a tuning change calls it.
 

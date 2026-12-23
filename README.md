@@ -15,7 +15,7 @@ You give it microphone audio. It tells you the note being played, how many cents
 | **TunerMicrophone** | The device microphone (`MicrophoneSource`, using AVAudioEngine) and its permission. When a call, Siri or a route change cuts the audio off, its stream ends, so you know to start it again. | Apple |
 | **AndroidBridge** (a separate package in `AndroidBridge/`) | A Kotlin/Java API for Android, generated with [swift-java](https://github.com/swiftlang/swift-java). | Android |
 
-The tunings are Standard, Drop D, Half Step Down, Whole Step Down, DADGAD, Open D, Open G and Open E, plus chromatic (any note).
+The tunings are Standard, Drop D, Half Step Down, Whole Step Down, DADGAD, Open D, Open G and Open E, plus chromatic (any note). Each tuning also has a 12-string version (`Tuning.standard.twelveString`), with the four low strings paired an octave up and the top two in unison. Strings that share a note get their check marks one pluck at a time.
 
 ## Requirements
 
@@ -71,7 +71,7 @@ A stream that ends on its own means the audio was cut off, for example by a phon
 
 ```kotlin
 SwiftArena.ofConfined().use { arena ->
-    val tuner = AndroidTuner.init(48_000, "Standard", arena)
+    val tuner = AndroidTuner.init(48_000, "Standard", false, arena)  // true: 12-string
     tuner.process(samples)            // a FloatArray of microphone audio
     if (tuner.stateKind == 1) {       // 1: hearing a note
         println("${tuner.noteName}${tuner.octave} ${tuner.cents} cents")

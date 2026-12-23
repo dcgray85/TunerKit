@@ -400,3 +400,178 @@ struct TunedStringsTests {
         #expect(session.tunedStrings.isEmpty)
     }
 }
+
+// MARK: - 12-string
+
+/// 12-string standard: E2 E3, A2 A3, D3 D4, G3 G4, B3 B3, E4 E4.
+private let twelve = Tuning.standard.twelveString
+private let b3 = Note(midiNumber: 59)
+private let e3 = Note(midiNumber: 52)
+
+struct TwelveStringChecksTests {
+
+    private func makeSession(tuning: Tuning = twelve) -> TunerSession {
+        TunerSession(tuning: tuning,
+                     smoothing: 1,
+                     silenceWindows: 6,
+                     inTuneCents: 2,
+                     outOfTuneCents: 5,
+                     holdReadings: 5,
+                     pluckRise: 3)
+    }
+
+    /// `count` readings of `note` at `cents`, at loudness `level`.
+    private func play(_ session: inout TunerSession, _ note: Note, cents: Double = 0,
+                      level: Float = 0.01, times count: Int = 5) {
+        for _ in 0..<count {
+            session.handle(PitchReading(frequency: note.frequency, note: note, cents: cents, level: level))
+        }
+    }
+
+    /// The pause between plucks: silence long enough to break a run.
+    private func pause(_ session: inout TunerSession) {
+        session.handle(nil)
+    }
+
+    @Test("Each string of an octave pair earns its own check")
+    func octavePair() {
+        var session = makeSession()
+
+        play(&session, e2)
+        #expect(session.tunedStrings == [0])
+
+        play(&session, e3)
+        #expect(session.tunedStrings == [0, 1])
+    }
+
+    @Test("One pluck held in tune checks one string of a unison pair, not both")
+    func onePluckOneCheck() {
+        var session = makeSession()
+
+        play(&session, b3, times: 30)
+
+        #expect(session.tunedStrings == [8])
+    }
+
+    @Test("A second pluck, after a pause, checks the other string of the pair")
+    func secondPluckAfterPause() {
+        var session = makeSession()
+
+        play(&session, b3)
+        pause(&session)
+        play(&session, b3)
+
+        #expect(session.tunedStrings == [8, 9])
+    }
+
+    @Test("A second pluck while the first still rings checks the other string")
+    func secondPluckWhileRinging() {
+        var session = makeSession()
+
+        // The first pluck rings down from 0.01 to 0.002, then the second
+        // brings it back up: no silence between.
+        play(&session, b3, level: 0.01)
+        play(&session, b3, level: 0.002)
+        play(&session, b3, level: 0.012)
+
+        #expect(session.tunedStrings == [8, 9])
+    }
+
+    @Test("A ringing string's small wavers aren't a second pluck")
+    func waverIsNotAPluck() {
+        var session = makeSession()
+
+        for level in [0.01, 0.006, 0.009, 0.005, 0.008, 0.004, 0.007, 0.004, 0.006, 0.003] as [Float] {
+            play(&session, b3, level: level, times: 1)
+        }
+
+        #expect(session.tunedStrings == [8])
+    }
+
+    @Test("Readings without a level never count as a fresh pluck")
+    func unknownLevel() {
+        var session = makeSession()
+
+        play(&session, b3, level: 0, times: 30)
+
+        #expect(session.tunedStrings == [8])
+    }
+
+    @Test("A unison string out of tune takes away one check, the last given")
+    func outOfTuneLosesOne() {
+        var session = makeSession()
+        play(&session, b3)
+        pause(&session)
+        play(&session, b3)
+        pause(&session)
+
+        play(&session, b3, cents: -12)
+
+        #expect(session.tunedStrings == [8])
+    }
+
+    @Test("Tuned back up in the same pluck, the string gets its check back")
+    func outThenBackIn() {
+        var session = makeSession()
+        play(&session, b3)
+        pause(&session)
+        play(&session, b3)
+        pause(&session)
+
+        play(&session, b3, cents: -12)
+        play(&session, b3, cents: 0)
+
+        #expect(session.tunedStrings == [8, 9])
+    }
+
+    @Test("Shared notes across pairs count plucks too: 12-string DADGAD's three D4s")
+    func sharedAcrossPairs() {
+        // D2 D3, A2 A3, D3 D4, G3 G4, A3 A3, D4 D4: D4 at 5, 10 and 11.
+        var session = makeSession(tuning: Tuning.dadgad.twelveString)
+        let d4 = Note(midiNumber: 62)
+
+        for _ in 0..<3 {
+            play(&session, d4)
+            pause(&session)
+        }
+
+        #expect(session.tunedStrings == [5, 10, 11])
+    }
+
+    @Test("All 12 strings checked: all in tune, celebrated once")
+    func allTwelve() {
+        var session = makeSession()
+
+        for string in twelve.strings {
+            play(&session, string)
+            pause(&session)
+        }
+
+        #expect(session.tunedStrings == Set(0..<12))
+        #expect(session.allInTune)
+        #expect(session.celebrations == 1)
+    }
+
+    @Test("Eleven of 12 isn't all in tune")
+    func elevenIsNotAll() {
+        var session = makeSession()
+
+        for string in twelve.strings.dropLast() {
+            play(&session, string)
+            pause(&session)
+        }
+
+        #expect(session.tunedStrings.count == 11)
+        #expect(!session.allInTune)
+    }
+
+    @Test("Switching between six and 12 strings starts over")
+    func switchingStartsOver() {
+        var session = makeSession(tuning: .standard)
+        play(&session, e2)
+
+        session.tuning = twelve
+
+        #expect(session.tunedStrings.isEmpty)
+    }
+}
