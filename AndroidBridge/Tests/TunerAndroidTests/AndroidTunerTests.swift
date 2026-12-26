@@ -137,6 +137,28 @@ struct AndroidTunerTests {
         #expect(tuner.tuningName == "")
     }
 
+    @Test("Lists every song with its details")
+    func songs() {
+        let positions = 0..<AndroidTuner.songCount()
+
+        #expect(positions.map(AndroidTuner.songTitle(index:)) == Song.all.map(\.title))
+        #expect(positions.map(AndroidTuner.songArtist(index:)) == Song.all.map(\.artist))
+        #expect(positions.map(AndroidTuner.songTuningName(index:)) == Song.all.map(\.tuning.name))
+        #expect(positions.map(AndroidTuner.songCapo(index:)) == Song.all.map { Int32($0.capo) })
+        #expect(positions.map(AndroidTuner.songIsTwelveString(index:)) == Song.all.map(\.isTwelveString))
+        #expect(positions.map(AndroidTuner.songNote(index:)) == Song.all.map { $0.note ?? "" })
+    }
+
+    @Test("A position outside the song list is empty, not a crash", arguments: [-1, AndroidTuner.songCount()])
+    func songOutsideList(_ index: Int32) {
+        #expect(AndroidTuner.songTitle(index: index) == "")
+        #expect(AndroidTuner.songArtist(index: index) == "")
+        #expect(AndroidTuner.songTuningName(index: index) == "")
+        #expect(AndroidTuner.songCapo(index: index) == 0)
+        #expect(!AndroidTuner.songIsTwelveString(index: index))
+        #expect(AndroidTuner.songNote(index: index) == "")
+    }
+
     @Test("Lists the tunings and their strings")
     func tunings() {
         #expect(AndroidTuner.tuningNames() == Tuning.all.map(\.name))
