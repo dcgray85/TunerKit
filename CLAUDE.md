@@ -56,7 +56,7 @@ A separate package, `TunerAndroidBridge`, that depends on this one by path. Keep
 
 - **`AndroidTuner`** (target `TunerAndroid`, a dynamic library) is the tuner behind one class: `PitchTracker` plus `TunerSession`.
   - **Input:** `process(samples:)` with `[Float]` chunks, `setTuning(name:twelveString:)` and `startOver()`.
-  - **Output:** plain values such as `stateKind`, `noteName`, `octave`, `cents`, `isInTune`, `heardMask` and `tunedMask` (bit *n* for string *n*), `allInTune`, `celebrations`, `stringNames` and `stringsPerCourse`; plus the static `tuningNames()` and `stringNames(tuningName:twelveString:)`.
+  - **Output:** plain values such as `stateKind`, `noteName`, `octave`, `cents`, `isInTune`, `heardMask` and `tunedMask` (bit *n* for string *n*), `allInTune`, `celebrations`, `stringNames` and `stringsPerCourse`; plus the static `tuningNames()` and `stringNames(tuningName:twelveString:)`, and the songs one value at a time (`songCount()`, `songTitle(index:)` and so on).
   - It isn't thread-safe: call it from one thread.
 - **Keep its public API to JNI-friendly types:** numbers, `Bool`, `String`, `[Float]` and `[String]`. Every public declaration in the target is exported to Java, so keep everything else internal.
 - **The Java wrapper:** swift-java's `JExtractSwiftPlugin` (pinned at 0.7.0, JNI mode, configured in `Sources/TunerAndroid/swift-java.config`) generates `com.dcgray.tunerkit.AndroidTuner` at each build. The output goes to `.build/plugins/outputs/androidbridge/TunerAndroid/destination/JExtractSwiftPlugin/src/generated/java`.

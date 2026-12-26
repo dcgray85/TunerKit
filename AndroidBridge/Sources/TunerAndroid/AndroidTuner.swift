@@ -134,7 +134,35 @@ public final class AndroidTuner {
         return tuning.strings.map { tuning.name(of: $0) }
     }
 
+    // MARK: Songs
+
+    // One value at a time, by position in `Song.all`: JNI passes only simple
+    // types. A position outside the list gives "", 0 or false.
+
+    /// How many songs there are: positions run from 0 to one less.
+    public static func songCount() -> Int32 { Int32(Song.all.count) }
+
+    public static func songTitle(index: Int32) -> String { song(index)?.title ?? "" }
+
+    public static func songArtist(index: Int32) -> String { song(index)?.artist ?? "" }
+
+    /// The tuning to use, one of `tuningNames()`.
+    public static func songTuningName(index: Int32) -> String { song(index)?.tuning.name ?? "" }
+
+    /// The capo's fret, 0 when there's none or it isn't known.
+    public static func songCapo(index: Int32) -> Int32 { Int32(song(index)?.capo ?? 0) }
+
+    /// The recording features a 12-string guitar.
+    public static func songIsTwelveString(index: Int32) -> Bool { song(index)?.isTwelveString ?? false }
+
+    /// Anything else worth knowing before playing along ("" when nothing).
+    public static func songNote(index: Int32) -> String { song(index)?.note ?? "" }
+
     // MARK: Private
+
+    private static func song(_ index: Int32) -> Song? {
+        Song.all.indices.contains(Int(index)) ? Song.all[Int(index)] : nil
+    }
 
     private var heardNote: Note? {
         switch session.state {
