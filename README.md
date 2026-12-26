@@ -17,6 +17,8 @@ You give it microphone audio. It tells you the note being played, how many cents
 
 The tunings are Standard, Drop D, Half Step Down, Whole Step Down, DADGAD, Open D, Open G and Open E, plus chromatic (any note). Each tuning also has a 12-string version (`Tuning.standard.twelveString`), with the four low strings paired an octave up and the top two in unison. Strings that share a note get their check marks one pluck at a time.
 
+`Song.all` lists well-known songs with the tuning each one was recorded in, and the capo's fret where it's known.
+
 ## Requirements
 
 - Swift 6.2 or later.
