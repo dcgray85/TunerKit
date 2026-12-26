@@ -17,7 +17,7 @@ The plan for the Android work is `docs/plans/tunerkit-and-android.md` in the Tun
 
 | Product | What | Platforms |
 |---|---|---|
-| `TunerDSP` | `Note`, `Tuning`, `PitchReading`, `PitchDetector`, `SlidingWindow`, `PitchTracker`, `PitchAnalyzer`, `AudioStream`, `AudioSource`, `FakeAudioSource` | All |
+| `TunerDSP` | `Note`, `Tuning`, `Song`, `PitchReading`, `PitchDetector`, `SlidingWindow`, `PitchTracker`, `PitchAnalyzer`, `AudioStream`, `AudioSource`, `FakeAudioSource` | All |
 | `TunerEngine` | `TunerSession`: readings in, what to show out (smoothing, fading, per-string checks, celebrations) | All |
 | `TunerMicrophone` | `MicrophoneSource` (AVAudioEngine), `MicrophonePermission` | Apple (empty elsewhere: its files sit inside `#if canImport(AVFoundation)`) |
 
