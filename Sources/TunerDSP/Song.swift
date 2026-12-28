@@ -86,9 +86,10 @@ nonisolated public struct Song: Hashable, Identifiable, Sendable {
         Song(title: "The Cave", artist: "Mumford & Sons", tuning: .openD, capo: 2),
         Song(title: "Even Flow", artist: "Pearl Jam", tuning: .openD,
              note: "Rhythm guitar; recorded slightly sharp"),
-        // TODO: find which fret the capo is on.
-        Song(title: "Jumpin' Jack Flash", artist: "The Rolling Stones", tuning: .openD,
-             note: "Recorded with a capo; Open G live"),
+        // Keith Richards has said both Open D with a capo and Open E. Capo 2
+        // makes them the same notes; no reliable source names the fret.
+        Song(title: "Jumpin' Jack Flash", artist: "The Rolling Stones", tuning: .openD, capo: 2,
+             note: "Open G live"),
 
         // Open G
         Song(title: "Start Me Up", artist: "The Rolling Stones", tuning: .openG,
@@ -97,9 +98,8 @@ nonisolated public struct Song: Hashable, Identifiable, Sendable {
              note: "Five strings, no low D"),
         Song(title: "Honky Tonk Women", artist: "The Rolling Stones", tuning: .openG,
              note: "Five strings, no low D"),
-        // TODO: check whether these two use a capo.
-        Song(title: "Little Green", artist: "Joni Mitchell", tuning: .openG),
-        Song(title: "Romeo and Juliet", artist: "Dire Straits", tuning: .openG),
+        Song(title: "Little Green", artist: "Joni Mitchell", tuning: .openG, capo: 4),
+        Song(title: "Romeo and Juliet", artist: "Dire Straits", tuning: .openG, capo: 3),
         Song(title: "Dancing Days", artist: "Led Zeppelin", tuning: .openG),
 
         // Open E
