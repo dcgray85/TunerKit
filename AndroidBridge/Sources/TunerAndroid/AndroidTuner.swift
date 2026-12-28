@@ -52,6 +52,12 @@ public final class AndroidTuner {
         session.startOver()
     }
 
+    /// While true, `process` changes nothing. Set it while the app itself
+    /// makes a sound the microphone would hear.
+    public func setPaused(_ paused: Bool) {
+        session.isPaused = paused
+    }
+
     // MARK: What to show
 
     /// The tuning in use ("" in chromatic mode).
@@ -112,6 +118,14 @@ public final class AndroidTuner {
     /// Goes up by one each time all strings come into tune: celebrate when
     /// it changes.
     public var celebrations: Int32 { Int32(session.celebrations) }
+
+    /// Goes up by one each time a string earns its check: chime when it changes.
+    public var checksEarned: Int32 { Int32(session.checksEarned) }
+
+    /// What a screen reader should say about the last check earned, e.g.
+    /// "E on the sixth string is now in tune." ("" when none). Starts with
+    /// the note's letter.
+    public var checkAnnouncement: String { session.checkAnnouncement ?? "" }
 
     /// The current tuning's strings, low to high, named as guitarists name
     /// them in that tuning (e.g. "Eb" in Half Step Down). On a 12-string,
