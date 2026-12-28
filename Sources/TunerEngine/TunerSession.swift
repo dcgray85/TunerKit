@@ -64,6 +64,20 @@ nonisolated public struct TunerSession: Sendable {
     /// celebrate, once per achievement.
     public private(set) var celebrations = 0
 
+    /// Goes up by one each time a string earns its check: the app's cue to
+    /// chime, and to say `checkAnnouncement` for a screen reader.
+    public private(set) var checksEarned = 0
+
+    /// What to say about the last check earned, e.g. "E on the sixth string
+    /// is now in tune", then "All strings are in tune" if it was the last
+    /// one. Nil before any, or once a new tuning or a fresh start clears them.
+    public private(set) var checkAnnouncement: String?
+
+    /// Ignores readings, keeping everything as it is. Set it while the app
+    /// itself makes a sound the microphone would hear: a voice falls in the
+    /// guitar's range, and could move the needle or take a check away.
+    public var isPaused = false
+
     private var isFailed: Bool {
         if case .failed = state { true } else { false }
     }
@@ -138,8 +152,10 @@ nonisolated public struct TunerSession: Sendable {
         state = .failed(message)
     }
 
-    /// Updates the state for one reading, or nil for a quiet window.
+    /// Updates the state for one reading, or nil for a quiet window. Does
+    /// nothing while paused.
     public mutating func handle(_ reading: PitchReading?) {
+        guard !isPaused else { return }
         // A reading analyzed just before a tuning change can still arrive
         // after it. Its string isn't in the new tuning, so don't show it.
         if let reading, let tuning, !tuning.strings.contains(reading.note) {
@@ -176,6 +192,7 @@ nonisolated public struct TunerSession: Sendable {
     public mutating func startOver() {
         quietCount = 0
         tunedStrings = []
+        checkAnnouncement = nil
         resetRun()
         if state != .idle, !isFailed { state = .listening }
     }
@@ -213,7 +230,7 @@ nonisolated public struct TunerSession: Sendable {
             // A pluck held in tune checks the first string of its note still
             // without a check; plucking the next one checks the next.
             runString = runString ?? candidates.first { !tunedStrings.contains($0) }
-            if let runString { tunedStrings.insert(runString) }
+            if let runString, tunedStrings.insert(runString).inserted { earned(runString) }
         } else if outOfTuneRun >= holdReadings {
             // One of them is out of tune: take a check away, the last given.
             runString = runString ?? candidates.last { tunedStrings.contains($0) }
@@ -221,6 +238,14 @@ nonisolated public struct TunerSession: Sendable {
         }
         if allInTune, !wasAllInTune {
             celebrations += 1
+        }
+    }
+
+    /// Records a check just earned, for the app to chime and announce.
+    private mutating func earned(_ index: Int) {
+        checksEarned += 1
+        checkAnnouncement = tuning?.checkAnnouncement(at: index, tuned: tunedStrings).map {
+            allInTune ? "\($0). All strings are in tune." : "\($0)."
         }
     }
 

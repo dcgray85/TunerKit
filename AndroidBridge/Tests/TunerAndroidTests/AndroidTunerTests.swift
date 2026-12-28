@@ -86,6 +86,25 @@ struct AndroidTunerTests {
         #expect(tuner.celebrations == 1)
     }
 
+    @Test("A check earned is a cue, with its words; paused, nothing changes")
+    func cues() {
+        let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard", twelveString: false)
+        #expect(tuner.checksEarned == 0)
+        #expect(tuner.checkAnnouncement == "")
+        play(tuner, 82.4069)
+        #expect(tuner.checksEarned == 1)
+        #expect(tuner.checkAnnouncement == "E on the sixth string is now in tune.")
+
+        tuner.setPaused(true)
+        play(tuner, 110)
+        #expect(tuner.noteName == "E")
+        #expect(tuner.checksEarned == 1)
+
+        tuner.setPaused(false)
+        play(tuner, 110)
+        #expect(tuner.checksEarned == 2)
+    }
+
     @Test("When the string goes quiet the note stays, faded")
     func fades() {
         let tuner = AndroidTuner(sampleRate: Int32(sampleRate), tuningName: "Standard", twelveString: false)

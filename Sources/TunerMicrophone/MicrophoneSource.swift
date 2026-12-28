@@ -157,7 +157,12 @@ private func setAudioSessionActive(_ active: Bool) async throws {
     #if os(iOS)
     let session = AVAudioSession.sharedInstance()
     if active {
-        try session.setCategory(.record, mode: .measurement)
+        // Playback too, so the app can chime while it listens (`.record`
+        // silences it): from the speaker, not the earpiece, or headphones.
+        // A2DP is output only, so Bluetooth headphones don't take over the
+        // microphone.
+        try session.setCategory(.playAndRecord, mode: .measurement,
+                                options: [.defaultToSpeaker, .allowBluetoothA2DP])
         try session.setActive(true)
     } else {
         try session.setActive(false, options: .notifyOthersOnDeactivation)

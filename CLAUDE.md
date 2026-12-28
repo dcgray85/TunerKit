@@ -55,7 +55,7 @@ The package also builds with the **Swift SDK for Android**. Xcode's toolchain ca
 A separate package, `TunerAndroidBridge`, that depends on this one by path. Keeping it separate means iOS apps using TunerKit never fetch or build swift-java, because SwiftPM resolves every dependency a package declares.
 
 - **`AndroidTuner`** (target `TunerAndroid`, a dynamic library) is the tuner behind one class: `PitchTracker` plus `TunerSession`.
-  - **Input:** `process(samples:)` with `[Float]` chunks, `setTuning(name:twelveString:)` and `startOver()`.
+  - **Input:** `process(samples:)` with `[Float]` chunks, `setTuning(name:twelveString:)`, `startOver()` and `setPaused(_:)`.
   - **Output:** plain values such as `stateKind`, `noteName`, `octave`, `cents`, `isInTune`, `heardMask` and `tunedMask` (bit *n* for string *n*), `allInTune`, `celebrations`, `stringNames` and `stringsPerCourse`; plus the static `tuningNames()` and `stringNames(tuningName:twelveString:)`, and the songs one value at a time (`songCount()`, `songTitle(index:)` and so on).
   - It isn't thread-safe: call it from one thread.
 - **Keep its public API to JNI-friendly types:** numbers, `Bool`, `String`, `[Float]` and `[String]`. Every public declaration in the target is exported to Java, so keep everything else internal.
@@ -88,6 +88,7 @@ Package code is `nonisolated` by default (unlike the app, which defaults to Main
    - Strings that share a note get their checks one pluck at a time: a pluck held in tune checks the first of them still unchecked, and one held out of tune takes the last check given. A new pluck is a different note, a quiet reading, or a reading `pluckRise` (3) times louder than the pluck's quietest so far (`PitchReading.level`), which catches the second string of a pair plucked while the first still rings.
    - `celebrations` goes up once each time all strings are checked.
    - `startOver()` clears the checks and note, and a tuning change calls it.
+   - **Cues**: `checksEarned` goes up when a string earns its check, and `checkAnnouncement` is what a screen reader should say (wording in `CheckAnnouncement.swift`, so both apps match). The app makes the sounds, and sets `isPaused` until they're over, because the microphone hears them. That's also why `MicrophoneSource` uses `.playAndRecord`.
 
 ## Tests
 
